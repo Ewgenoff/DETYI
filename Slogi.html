@@ -488,13 +488,18 @@
           <button type="submit">Разделить</button>
         </form>
 
-        <button type="button" class="dice-btn" id="random-btn" aria-pressed="false" onclick="shuffleWords()" title="Перемешать слова">🎲</button>
+        <button type="button" class="dice-btn" id="random-btn" aria-pressed="false" onclick="shuffleWords()" title="Перемешать слова в разделах">🎲</button>
       </div>
 
       <div class="controls-row">
         <div class="seg" id="mode-filter" role="group" aria-label="Правила деления на слоги">
-          <button type="button" data-mode="school" aria-pressed="false">Школьное</button>
-          <button type="button" data-mode="institute" class="active" aria-pressed="true">Институтское</button>
+          <button type="button" data-mode="school" class="active" aria-pressed="true">Школьное</button>
+          <button type="button" data-mode="institute" aria-pressed="false">Институтское</button>
+        </div>
+
+        <div class="seg" id="case-filter" role="group" aria-label="Регистр букв">
+          <button type="button" data-case="lower" class="active" aria-pressed="true">строчные</button>
+          <button type="button" data-case="upper" aria-pressed="false">ЗАГЛАВНЫЕ</button>
         </div>
 
         <button type="button" class="toggle-btn" id="colors-btn" aria-pressed="true" onclick="toggleColors()">
@@ -614,7 +619,8 @@
     const READ_KEY = 'slogi-read-v1';
     const SOUND_KEY = 'slogi-sound-v1';
     let wordSet = 'simple';
-    let syllableMode = 'institute';
+    let syllableMode = 'school';
+    let letterCase = 'lower';
     let sylFilter = 'all';
     let quizMode = false;
     let randomOrder = false;
@@ -694,8 +700,9 @@
 
     function renderWord(raw, extraClass = '') {
       const syllables = raw.split('-');
-      const inner = syllables.map(renderSyllable).join('<span class="dash">-</span>');
-      const label = `${syllables.join('-')}, ${syllables.length} ${pluralSlog(syllables.length)}`;
+      const shown = syllables.map((part) => letterCase === 'upper' ? part.toUpperCase() : part.toLowerCase());
+      const inner = shown.map(renderSyllable).join('<span class="dash">-</span>');
+      const label = `${shown.join('-')}, ${shown.length} ${pluralSlog(shown.length)}`;
       return `<button type="button" class="word ${extraClass}" data-word="${escapeHtml(raw)}" aria-label="${escapeHtml(label)}">${inner}</button>`;
     }
 
@@ -868,42 +875,28 @@
       }
 
       let total = 0;
-      if (randomOrder) {
-        const visible = shuffle(words.filter(matches));
-        total = visible.length;
-        if (visible.length) {
-          html += `
-            <div class="sheet-group">
-              <h3>
-                <span>Случайные слова</span>
-                <span class="group-count">${visible.length} ${pluralWord(visible.length)}</span>
-              </h3>
-              <div class="words-grid">${visible.map((w) => renderWord(w, w.replace(/-/g, '').length > 9 ? 'word-sm' : '')).join('')}</div>
-            </div>`;
-        }
-      } else {
-        const counts = [...new Set(words.map((word) => word.split('-').length))]
-          .sort((a, b) => a - b);
-        const groups = counts.map((n) => ({
-          n,
-          title: GROUP_TITLES[n] || `${n} ${pluralSlog(n)}`,
-          words: words.filter((word) => word.split('-').length === n)
-        }));
+      const counts = [...new Set(words.map((word) => word.split('-').length))]
+        .sort((a, b) => a - b);
+      const groups = counts.map((n) => ({
+        n,
+        title: GROUP_TITLES[n] || `${n} ${pluralSlog(n)}`,
+        words: words.filter((word) => word.split('-').length === n)
+      }));
 
-        groups.forEach((group) => {
-          const visible = group.words.filter(matches);
-          total += visible.length;
-          if (!visible.length) return;
-          html += `
-            <div class="sheet-group">
-              <h3>
-                <span>${group.title}</span>
-                <span class="group-count">${visible.length} ${pluralWord(visible.length)}</span>
-              </h3>
-              <div class="words-grid">${visible.map((w) => renderWord(w, w.replace(/-/g, '').length > 9 ? 'word-sm' : '')).join('')}</div>
-            </div>`;
-        });
-      }
+      groups.forEach((group) => {
+        let visible = group.words.filter(matches);
+        if (!visible.length) return;
+        total += visible.length;
+        if (randomOrder) visible = shuffle([...visible]);
+        html += `
+          <div class="sheet-group">
+            <h3>
+              <span>${group.title}</span>
+              <span class="group-count">${visible.length} ${pluralWord(visible.length)}</span>
+            </h3>
+            <div class="words-grid">${visible.map((w) => renderWord(w, w.replace(/-/g, '').length > 9 ? 'word-sm' : '')).join('')}</div>
+          </div>`;
+      });
 
       if (!total && !customWord) {
         html = `
@@ -957,6 +950,18 @@
         });
         if (customRaw) customWord = makeCustomSplit(customRaw, syllableMode);
         resetRandom();
+        render();
+      });
+
+      $('case-filter').addEventListener('click', (event) => {
+        const btn = event.target.closest('button[data-case]');
+        if (!btn || btn.dataset.case === letterCase) return;
+        letterCase = btn.dataset.case;
+        $('case-filter').querySelectorAll('button').forEach((b) => {
+          const active = b === btn;
+          b.classList.toggle('active', active);
+          b.setAttribute('aria-pressed', String(active));
+        });
         render();
       });
     }
