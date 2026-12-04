@@ -128,6 +128,30 @@
     }
     .split-form button:hover { background: var(--active-blue); }
 
+    .dice-btn {
+      width: 42px;
+      height: 42px;
+      flex: 0 0 42px;
+      border: 1.5px solid var(--border-color);
+      border-radius: 13px;
+      background: #fdfcf9;
+      font-size: 22px;
+      line-height: 1;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      box-shadow: 0 3px 6px rgba(45, 40, 30, 0.04);
+      transition: background 0.15s, border-color 0.15s, transform 0.15s;
+    }
+    .dice-btn:hover { background: #f3efe6; transform: rotate(-8deg) scale(1.04); }
+    .dice-btn:active { transform: scale(0.94); }
+    .dice-btn[aria-pressed="true"] {
+      background: #eef3fb;
+      border-color: #b9cdea;
+      box-shadow: inset 0 0 0 1px #b9cdea;
+    }
+
     .toggle-btn {
       display: inline-flex;
       align-items: center;
@@ -414,7 +438,7 @@
       .dash { margin: 0; }
       .slogi-controls { gap: 8px; padding: 10px; }
       .seg button { padding: 6px 10px; font-size: 12.5px; }
-      .split-form { width: 100%; }
+      .split-form { width: auto; flex: 1 1 auto; min-width: 0; }
       .split-form input { width: 100%; flex: 1; }
       .legend { gap: 6px 12px; }
     }
@@ -463,9 +487,16 @@
           <input type="text" id="word-input" placeholder="Напечатай слово…" autocomplete="off" spellcheck="false" maxlength="24" aria-label="Слово для деления на слоги">
           <button type="submit">Разделить</button>
         </form>
+
+        <button type="button" class="dice-btn" id="random-btn" aria-pressed="false" onclick="shuffleWords()" title="Перемешать слова">🎲</button>
       </div>
 
       <div class="controls-row">
+        <div class="seg" id="mode-filter" role="group" aria-label="Правила деления на слоги">
+          <button type="button" data-mode="school" aria-pressed="false">Школьное</button>
+          <button type="button" data-mode="institute" class="active" aria-pressed="true">Институтское</button>
+        </div>
+
         <button type="button" class="toggle-btn" id="colors-btn" aria-pressed="true" onclick="toggleColors()">
           <span class="tick">Аа</span> Цветные буквы
         </button>
@@ -503,9 +534,9 @@
       <ol>
         <li>Сколько в слове гласных, столько и слогов: в слове <span class="ex">ко-ро-ва</span> три гласных — три слога.</li>
         <li>Один согласный между гласными отходит к следующему слогу: <span class="ex">ру-ка</span>, <span class="ex">мо-ло-ко</span>.</li>
-        <li>Если согласных несколько, шумные согласные (к, п, с, т, ш, ч…) отходят к следующему слогу: <span class="ex">ко-шка</span>, <span class="ex">зве-зда</span>, <span class="ex">ка-лей-до-скоп</span>.</li>
-        <li>Сонорные <b>й, р, л, м, н</b> могут закрывать предыдущий слог: <span class="ex">кор-зи-на</span>, <span class="ex">май-ка</span>, <span class="ex">паль-то</span>.</li>
-        <li>В школе иногда допускают другие варианты: <span class="ex">кош-ка</span>, <span class="ex">звез-да</span>, <span class="ex">ка-лей-дос-коп</span>. Здесь деление идёт по восходящей звучности — как в институтской программе.</li>
+        <li><b>Школьное</b> деление: первый согласный из группы закрывает предыдущий слог — <span class="ex">кош-ка</span>, <span class="ex">звез-да</span>, <span class="ex">ка-лей-дос-коп</span>.</li>
+        <li><b>Институтское</b> деление (по восходящей звучности): шумные согласные отходят к следующему слогу — <span class="ex">ко-шка</span>, <span class="ex">зве-зда</span>, <span class="ex">ка-лей-до-скоп</span>; сонорные <b>р, л, м, н, й</b> могут закрывать предыдущий — <span class="ex">кор-зи-на</span>, <span class="ex">май-ка</span>.</li>
+        <li>Буквы <b>й, ь, ъ</b> остаются с предыдущей буквой: <span class="ex">май-ка</span>, <span class="ex">паль-то</span>, <span class="ex">подъ-езд</span>. Переключатель «Школьное / Институтское» меняет разбор слов.</li>
       </ol>
     </details>
 
@@ -583,9 +614,12 @@
     const READ_KEY = 'slogi-read-v1';
     const SOUND_KEY = 'slogi-sound-v1';
     let wordSet = 'simple';
+    let syllableMode = 'institute';
     let sylFilter = 'all';
     let quizMode = false;
+    let randomOrder = false;
     let customWord = '';
+    let customRaw = '';
     let soundOn = localStorage.getItem(SOUND_KEY) !== 'off';
     let readWords = new Set();
     try {
@@ -688,7 +722,7 @@
        могут закрывать предыдущий слог (кор-зи-на, май-ка). */
     const SONORANTS = 'йрлмн';
 
-    function splitWord(raw) {
+    function splitWordInstitute(raw) {
       const chars = [...raw];
       const low = chars.map((c) => c.toLowerCase());
       const nuclei = [];
@@ -731,12 +765,63 @@
       return result.filter(Boolean);
     }
 
-    const WORDS_COMPLEX = COMPLEX_RAW.map((word) => splitWord(word).join('-'));
-    const ALL_WORDS = [...WORDS_TWO, ...WORDS_THREE, ...WORDS_COMPLEX];
+    /* Школьный вариант: первый согласный из группы закрывает предыдущий
+       слог (кош-ка, звез-да, ка-лей-дос-коп). */
+    function splitWordSchool(raw) {
+      const chars = [...raw];
+      const low = chars.map((c) => c.toLowerCase());
+      const nuclei = [];
+      low.forEach((c, i) => {
+        if (VOWELS.includes(c)) nuclei.push(i);
+      });
+      if (nuclei.length <= 1) return [raw];
+
+      const cuts = [];
+      for (let k = 0; k < nuclei.length - 1; k++) {
+        const a = nuclei[k];
+        const b = nuclei[k + 1];
+        const cluster = low.slice(a + 1, b);
+        let cut;
+
+        if (cluster.length === 0) {
+          cut = a + 1;
+        } else {
+          const softMark = Math.max(cluster.lastIndexOf('ь'), cluster.lastIndexOf('ъ'));
+          if (softMark >= 0) {
+            cut = a + 1 + softMark + 1;
+          } else if (cluster[0] === 'й') {
+            cut = a + 2;
+          } else if (cluster.length === 1) {
+            cut = a + 1;
+          } else {
+            cut = a + 2;
+          }
+        }
+        cuts.push(cut);
+      }
+
+      const result = [];
+      let prev = 0;
+      cuts.forEach((cut) => {
+        result.push(chars.slice(prev, cut).join(''));
+        prev = cut;
+      });
+      result.push(chars.slice(prev).join(''));
+      return result.filter(Boolean);
+    }
+
+    /* В школе «виноград» делят как ви-но-град, а не ви-ног-рад. */
+    const SCHOOL_EXCEPTIONS = { 'виноград': 'ви-но-град' };
+
+    const WORDS_COMPLEX_INSTITUTE = COMPLEX_RAW.map((word) => splitWordInstitute(word).join('-'));
+    const WORDS_COMPLEX_SCHOOL = COMPLEX_RAW.map((word) => SCHOOL_EXCEPTIONS[word] || splitWordSchool(word).join('-'));
+    const ALL_INSTITUTE = [...WORDS_TWO, ...WORDS_THREE, ...WORDS_COMPLEX_INSTITUTE];
+    const ALL_SCHOOL = [...WORDS_TWO, ...WORDS_THREE, ...WORDS_COMPLEX_SCHOOL];
     const GROUP_TITLES = { 2: 'Два слога', 3: 'Три слога', 4: 'Четыре слога' };
 
     function currentWords() {
-      return wordSet === 'simple' ? [...WORDS_TWO, ...WORDS_THREE] : WORDS_COMPLEX;
+      if (wordSet === 'simple') return [...WORDS_TWO, ...WORDS_THREE];
+      return syllableMode === 'school' ? WORDS_COMPLEX_SCHOOL : WORDS_COMPLEX_INSTITUTE;
     }
 
     function renderSyllableFilter() {
@@ -759,16 +844,16 @@
       return sylFilter === 'all' || syllables.length === Number(sylFilter);
     }
 
+    function shuffle(array) {
+      for (let i = array.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [array[i], array[j]] = [array[j], array[i]];
+      }
+      return array;
+    }
+
     function render() {
       const words = currentWords();
-      const counts = [...new Set(words.map((word) => word.split('-').length))]
-        .sort((a, b) => a - b);
-      const groups = counts.map((n) => ({
-        n,
-        title: GROUP_TITLES[n] || `${n} ${pluralSlog(n)}`,
-        words: words.filter((word) => word.split('-').length === n)
-      }));
-
       let html = '';
 
       if (customWord) {
@@ -783,19 +868,42 @@
       }
 
       let total = 0;
-      groups.forEach((group) => {
-        const visible = group.words.filter(matches);
-        total += visible.length;
-        if (!visible.length) return;
-        html += `
-          <div class="sheet-group">
-            <h3>
-              <span>${group.title}</span>
-              <span class="group-count">${visible.length} ${pluralWord(visible.length)}</span>
-            </h3>
-            <div class="words-grid">${visible.map((w) => renderWord(w, w.replace(/-/g, '').length > 9 ? 'word-sm' : '')).join('')}</div>
-          </div>`;
-      });
+      if (randomOrder) {
+        const visible = shuffle(words.filter(matches));
+        total = visible.length;
+        if (visible.length) {
+          html += `
+            <div class="sheet-group">
+              <h3>
+                <span>Случайные слова</span>
+                <span class="group-count">${visible.length} ${pluralWord(visible.length)}</span>
+              </h3>
+              <div class="words-grid">${visible.map((w) => renderWord(w, w.replace(/-/g, '').length > 9 ? 'word-sm' : '')).join('')}</div>
+            </div>`;
+        }
+      } else {
+        const counts = [...new Set(words.map((word) => word.split('-').length))]
+          .sort((a, b) => a - b);
+        const groups = counts.map((n) => ({
+          n,
+          title: GROUP_TITLES[n] || `${n} ${pluralSlog(n)}`,
+          words: words.filter((word) => word.split('-').length === n)
+        }));
+
+        groups.forEach((group) => {
+          const visible = group.words.filter(matches);
+          total += visible.length;
+          if (!visible.length) return;
+          html += `
+            <div class="sheet-group">
+              <h3>
+                <span>${group.title}</span>
+                <span class="group-count">${visible.length} ${pluralWord(visible.length)}</span>
+              </h3>
+              <div class="words-grid">${visible.map((w) => renderWord(w, w.replace(/-/g, '').length > 9 ? 'word-sm' : '')).join('')}</div>
+            </div>`;
+        });
+      }
 
       if (!total && !customWord) {
         html = `
@@ -821,6 +929,7 @@
           b.setAttribute('aria-pressed', String(active));
         });
         renderSyllableFilter();
+        resetRandom();
         render();
       });
 
@@ -828,6 +937,7 @@
         const btn = event.target.closest('button[data-syl]');
         if (!btn) return;
         sylFilter = btn.dataset.syl;
+        resetRandom();
         $('syl-filter').querySelectorAll('button').forEach((b) => {
           const active = b === btn;
           b.classList.toggle('active', active);
@@ -835,6 +945,32 @@
         });
         render();
       });
+
+      $('mode-filter').addEventListener('click', (event) => {
+        const btn = event.target.closest('button[data-mode]');
+        if (!btn || btn.dataset.mode === syllableMode) return;
+        syllableMode = btn.dataset.mode;
+        $('mode-filter').querySelectorAll('button').forEach((b) => {
+          const active = b === btn;
+          b.classList.toggle('active', active);
+          b.setAttribute('aria-pressed', String(active));
+        });
+        if (customRaw) customWord = makeCustomSplit(customRaw, syllableMode);
+        resetRandom();
+        render();
+      });
+    }
+
+    function resetRandom() {
+      randomOrder = false;
+      const btn = $('random-btn');
+      if (btn) btn.setAttribute('aria-pressed', 'false');
+    }
+
+    function shuffleWords() {
+      randomOrder = true;
+      $('random-btn').setAttribute('aria-pressed', 'true');
+      render();
     }
 
     /* ── Переключатели разметки ── */
@@ -863,6 +999,21 @@
     }
 
     /* ── Своё слово ── */
+    function makeCustomSplit(display, mode) {
+      const list = mode === 'school' ? ALL_SCHOOL : ALL_INSTITUTE;
+      const known = list.find((word) => word.replace(/-/g, '').toLowerCase() === display.toLowerCase());
+      if (known) {
+        let cursor = 0;
+        return known.split('-').map((part) => {
+          const piece = display.slice(cursor, cursor + part.length);
+          cursor += part.length;
+          return piece;
+        }).join('-');
+      }
+      const syllables = mode === 'school' ? splitWordSchool(display) : splitWordInstitute(display);
+      return syllables.join('-');
+    }
+
     function splitCustomWord(event) {
       if (event) event.preventDefault();
       const input = $('word-input');
@@ -883,19 +1034,8 @@
         display = clean.toLowerCase();
       }
 
-      const known = ALL_WORDS.find((word) => word.replace(/-/g, '').toLowerCase() === clean.toLowerCase());
-      let syllables;
-      if (known) {
-        let cursor = 0;
-        syllables = known.split('-').map((part) => {
-          const piece = display.slice(cursor, cursor + part.length);
-          cursor += part.length;
-          return piece;
-        });
-      } else {
-        syllables = splitWord(display);
-      }
-      customWord = syllables.join('-');
+      customRaw = display;
+      customWord = makeCustomSplit(display, syllableMode);
       render();
       input.value = '';
       input.blur();
@@ -906,6 +1046,7 @@
     }
 
     function clearCustomWord() {
+      customRaw = '';
       customWord = '';
       render();
     }
